@@ -1,0 +1,33 @@
+{
+    "project": "SENTINEL X",
+    "events_processed": 10,
+    "alerts_generated": 2,
+    "alerts": [
+        {
+            "type": "SYN_FLOOD_INDICATOR",
+            "severity": "HIGH",
+            "source_ip": "10.0.0.5",
+            "destination_ip": "192.0.2.10",
+            "destination_port": 443,
+            "syn_count": 5,
+            "window_seconds": 10,
+            "description": "Repeated TCP SYN requests detected."
+        },
+        {
+            "type": "PORT_SCAN_INDICATOR",
+            "severity": "MEDIUM",
+            "source_ip": "10.0.0.8",
+            "destination_ip": "192.0.2.20",
+            "ports_contacted": [
+                21,
+                22,
+                23,
+                80,
+                443
+            ],
+            "unique_port_count": 5,
+            "window_seconds": 30,
+            "description": "Multiple destination ports contacted."
+        }
+    ]
+}
