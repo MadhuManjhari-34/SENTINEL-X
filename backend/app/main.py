@@ -16,6 +16,7 @@ from backend.app.models.incident import IncidentRecord
 from backend.app.models.evidence import EvidenceRecord
 from backend.app.models.events import NetworkEventRecord
 from backend.app.models.audit import AuditRecord
+from backend.app.models.telemetry import TelemetryEventRecord
 
 
 app = FastAPI(
@@ -91,15 +92,99 @@ def build_investigation(
         )
 
     evidence_rows = db.execute(
-        select(EvidenceRecord, NetworkEventRecord)
-        .join(
+        select(
+            EvidenceRecord,
+            NetworkEventRecord,
+            TelemetryEventRecord,
+        )
+        .outerjoin(
             NetworkEventRecord,
             EvidenceRecord.event_id == NetworkEventRecord.id,
-            isouter=True,
+        )
+        .outerjoin(
+            TelemetryEventRecord,
+            EvidenceRecord.telemetry_event_id
+            == TelemetryEventRecord.id,
         )
         .where(EvidenceRecord.incident_id == incident_id)
         .order_by(EvidenceRecord.id.asc())
     ).all()
+
+    evidence_items = []
+
+    for evidence, event, telemetry in evidence_rows:
+        evidence_items.append({
+            "evidence_id": evidence.id,
+            "evidence_type": evidence.evidence_type,
+            "source": evidence.source,
+            "description": evidence.description,
+            "collected_at": evidence.collected_at,
+
+            "original_event": (
+                {
+                    "event_id": event.id,
+                    "timestamp": event.timestamp,
+                    "source_ip": event.source_ip,
+                    "destination_ip": event.destination_ip,
+                    "destination_port": event.destination_port,
+                    "protocol": event.protocol,
+                    "flags": event.flags,
+                }
+                if event else None
+            ),
+
+            "telemetry_event": (
+                {
+                    "telemetry_event_id": telemetry.id,
+                    "timestamp": telemetry.timestamp,
+                    "source_type": telemetry.source_type,
+                    "source_vendor": telemetry.source_vendor,
+                    "event_type": telemetry.event_type,
+                    "source_ip": telemetry.source_ip,
+                    "destination_ip": telemetry.destination_ip,
+                    "normalised_data": telemetry.normalised_data,
+                }
+                if telemetry else None
+            ),
+        })
+
+    evidence_items = []
+
+    for evidence, event, telemetry in evidence_rows:
+        evidence_items.append({
+            "evidence_id": evidence.id,
+            "evidence_type": evidence.evidence_type,
+            "source": evidence.source,
+            "description": evidence.description,
+            "collected_at": evidence.collected_at,
+
+            "original_event": (
+                {
+                    "event_id": event.id,
+                    "timestamp": event.timestamp,
+                    "source_ip": event.source_ip,
+                    "destination_ip": event.destination_ip,
+                    "destination_port": event.destination_port,
+                    "protocol": event.protocol,
+                    "flags": event.flags,
+                }
+                if event else None
+            ),
+
+            "telemetry_event": (
+                {
+                    "telemetry_event_id": telemetry.id,
+                    "timestamp": telemetry.timestamp,
+                    "source_type": telemetry.source_type,
+                    "source_vendor": telemetry.source_vendor,
+                    "event_type": telemetry.event_type,
+                    "source_ip": telemetry.source_ip,
+                    "destination_ip": telemetry.destination_ip,
+                    "normalised_data": telemetry.normalised_data,
+                }
+                if telemetry else None
+            ),
+        })
 
     evidence_items = []
 

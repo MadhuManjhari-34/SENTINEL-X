@@ -25,6 +25,13 @@ class EvidenceRecord(Base):
         index=True,
     )
 
+    telemetry_event_id: Mapped[int | None] = mapped_column(
+        ForeignKey("telemetry_events.id"),
+        nullable=True,
+        index=True,
+    )
+
+
     evidence_type: Mapped[str] = mapped_column(String(100), nullable=False)
     source: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
