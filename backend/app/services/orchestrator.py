@@ -33,7 +33,10 @@ def orchestrate_investigation(
     ):
         overall_status = "INSUFFICIENT_EVIDENCE"
 
-    elif challenge_result["assessment"] == "REQUIRES_REVIEW":
+    elif (
+        assurance_result["assurance_status"] == "REVIEW_REQUIRED"
+        or challenge_result["assessment"] == "REQUIRES_REVIEW"
+     ):
         overall_status = "REQUIRES_HUMAN_REVIEW"
 
     elif assurance_result["assurance_status"] == "EVIDENCE_LIMITED":

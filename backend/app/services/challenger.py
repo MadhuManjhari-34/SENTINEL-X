@@ -66,6 +66,45 @@ def challenge_investigation(
         )
 
     # Check whether evidence relates to the incident's network endpoints.
+
+
+    # Detect conflicting details for the same original event reference.
+    event_references = {}
+
+    for event in linked_events:
+        event_id = event.get("event_id")
+
+        if event_id is None:
+            continue
+
+        event_details = {
+            "source_ip": event.get("source_ip"),
+            "destination_ip": event.get("destination_ip"),
+            "destination_port": event.get("destination_port"),
+            "protocol": event.get("protocol"),
+            "flags": event.get("flags"),
+        }
+
+        if event_id in event_references:
+            if event_references[event_id] != event_details:
+                challenges.append({
+                    "type": "CONFLICTING_EVENT_DETAILS",
+                    "severity": "HIGH",
+                    "observation": (
+                        f"Conflicting details were found for "
+                        f"original event {event_id}."
+                    ),
+                })
+
+                unresolved_questions.append(
+                    f"Which record contains the correct details "
+                    f"for original event {event_id}?"
+                )
+        else:
+            event_references[event_id] = event_details
+
+
+
     for event in linked_events:
         if (
             event.get("source_ip") != incident.get("source_ip")
@@ -98,9 +137,12 @@ def challenge_investigation(
         "challenge_count": len(challenges),
         "challenges": challenges,
         "unresolved_questions": unresolved_questions,
-        "assessment": (
+         "assessment": (
             "REQUIRES_REVIEW"
-            if challenges and challenges[0]["type"] != "NO_OBVIOUS_CONTRADICTION"
+            if any(
+                challenge["type"] != "NO_OBVIOUS_CONTRADICTION"
+                for challenge in challenges
+            )
             else "NO_OBVIOUS_CONTRADICTION_DETECTED"
         ),
         "execution_mode": "READ_ONLY",

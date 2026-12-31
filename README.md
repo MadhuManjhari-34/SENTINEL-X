@@ -193,7 +193,7 @@ Tested using Incident ID 3:
 
 ### Automated Tests
 
-**20 automated tests passed** across detection, policy evaluation, audit logging and API behaviour.
+**35 automated tests passed** across detection, policy evaluation, audit logging and API behaviour.
 
 ### Audit Verification
 
@@ -201,6 +201,18 @@ Tested using Incident ID 3:
 - Investigation GET retrieved existing results.
 - Audit GET retrieved stored history.
 - Repeated GET requests did not create additional audit records.
+
+
+### Reliability Improvements
+
+- Detects duplicate evidence references using original event IDs.
+- Identifies conflicting details associated with the same event reference.
+- Tracks unique and duplicate evidence counts.
+- Flags duplicate evidence for human review.
+- Escalates uncertain investigations through the orchestrator.
+- Prevents response authorisation when human review is required.
+- Maintains read-only investigation behaviour.
+
 
 ## Getting Started
 
