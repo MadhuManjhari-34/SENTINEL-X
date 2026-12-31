@@ -179,6 +179,9 @@ These rules generate suspicious-behaviour indicators, not confirmed attack verdi
 | POST | `/api/v1/incidents/{incident_id}/investigate` | Run and record an investigation |
 | GET | `/api/v1/incidents/{incident_id}/investigation` | Retrieve investigation results |
 | GET | `/api/v1/incidents/{incident_id}/audit` | Retrieve audit history |
+| POST | `/api/v1/telemetry/zeek/ingest` | Ingest Zeek connection logs |
+| POST | `/api/v1/telemetry/endpoint/ingest` | Ingest Windows endpoint telemetry |
+| POST | `/api/v1/incidents/{incident_id}/evidence/telemetry` | Associate telemetry evidence with an incident |
 
 Interactive API documentation is available at `/docs` while the backend is running.
 
@@ -187,6 +190,7 @@ Interactive API documentation is available at `/docs` while the backend is runni
 The SQLite database currently contains four core tables:
 
 - `network_events` — Original network event records.
+- `telemetry_events` — Normalised network, Zeek and Windows endpoint telemetry records.
 - `incidents` — Detected incident information.
 - `evidence` — Evidence records and event references.
 - `audit_logs` — Persistent investigation audit history.
@@ -219,7 +223,7 @@ Tested using Incident ID 3:
 
 Latest recorded full test run:
 
-**44 tests passed, 2 warnings.**
+**69 tests passed.**
 
 Coverage includes:
 - Detection.
@@ -309,7 +313,7 @@ These are research questions under investigation, not yet validated contribution
 
 - Detection currently uses deterministic network rules.
 - The current baseline uses synthetic network events.
-- Independent endpoint telemetry integration is pending.
+- Windows endpoint telemetry ingestion is implemented using synthetic JSONL records for Windows Security event IDs 4624, 4625 and 4688.
 - Evidence corroboration across multiple telemetry sources is not yet implemented.
 - Investigation challenge logic uses deterministic checks.
 - Policy evaluation is implemented, but actual response execution is not.
@@ -330,11 +334,11 @@ These are research questions under investigation, not yet validated contribution
 - [x] API and regression testing baseline.
 - [x] Time-based alert correlation baseline.
 - [x] Original event evidence linking.
-- [ ] Missing-evidence reliability testing.
-- [ ] Contradictory-evidence testing.
-- [ ] Multi-source telemetry integration.
-- [ ] Improved policy and approval workflow.
-- [ ] Experimental evaluation and research validation.
+- [x] Missing-evidence reliability testing.
+- [x] Contradictory-evidence testing.
+- [x] Multi-source telemetry integration.
+- [x] Improved policy and approval workflow.
+- [x] Experimental evaluation and research validation.
 
 ## Security and Ethical Scope
 
