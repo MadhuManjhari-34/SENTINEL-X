@@ -38,11 +38,10 @@ class IncidentRecord(Base):
         nullable=False,
     )
 
-    destination_port: Mapped[int] = mapped_column(
+    destination_port: Mapped[int | None] = mapped_column(
         Integer,
-        nullable=False,
+        nullable=True,
     )
-
     description: Mapped[str] = mapped_column(
         Text,
         nullable=False,

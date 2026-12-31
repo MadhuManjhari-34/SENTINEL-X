@@ -4,6 +4,7 @@ from pathlib import Path
 from collections import defaultdict
 from datetime import datetime
 
+
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_FILE = BASE_DIR / "data" / "network_events.jsonl"
@@ -71,6 +72,12 @@ def detect_syn_flood(events):
             if count >= SYN_FLOOD_THRESHOLD:
                 alerts.append({
                     "type": "SYN_FLOOD_INDICATOR",
+                    "event_timestamps": [
+                        timestamp.isoformat()
+                        for timestamp in timestamps[index:]
+                        if (timestamp - start_time).total_seconds()
+                        <= SYN_FLOOD_WINDOW
+                    ],
                     "severity": "HIGH",
                     "source_ip": key[0],
                     "destination_ip": key[1],
@@ -121,6 +128,10 @@ def detect_port_scan(events):
             if len(unique_ports) >= PORT_SCAN_THRESHOLD:
                 alerts.append({
                     "type": "PORT_SCAN_INDICATOR",
+                    "event_timestamps": [
+                        record["timestamp"].isoformat()
+                        for record in window_records
+                    ],
                     "severity": "MEDIUM",
                     "source_ip": key[0],
                     "destination_ip": key[1],
