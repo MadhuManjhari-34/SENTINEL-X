@@ -13,6 +13,10 @@ from backend.app.schemas.events import (
     NetworkEvent,
     ZeekIngestionRequest,
     EvidenceAssociationRequest,
+    EndpointIngestionRequest,
+)
+from backend.app.services.endpoint_ingestion import (
+    ingest_windows_endpoint_logs,
 )
 
 from backend.app.services.ingestion import analyse_network_events
@@ -364,6 +368,61 @@ def ingest_zeek_telemetry(
 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/v1/telemetry/endpoint/ingest")
+def ingest_endpoint_telemetry(
+    request: EndpointIngestionRequest,
+    db: Session = Depends(get_db),
+):
+    file_name = request.file_name
+
+    if (
+        Path(file_name).name != file_name
+        or not file_name.endswith(".jsonl")
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid endpoint log file name",
+        )
+
+    endpoint_data_dir = (DATA_DIR / file_name).resolve()
+
+    if not endpoint_data_dir.is_relative_to(DATA_DIR.resolve()):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid endpoint log file path",
+        )
+
+    if not endpoint_data_dir.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint log file not found",
+        )
+
+    try:
+        result = ingest_windows_endpoint_logs(
+            endpoint_data_dir,
+            db,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Endpoint telemetry ingestion failed",
+        ) from exc
+
+    return {
+        "status": "success",
+        "result": result,
+    }
+
 
 @app.post("/api/v1/incidents/{incident_id}/evidence/telemetry")
 def associate_telemetry_evidence(

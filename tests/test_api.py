@@ -252,6 +252,36 @@ class TestSentinelXAPI(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()["detail"], "Incident not found")
 
+    def test_endpoint_ingestion_endpoint(self):
+        response = self.client.post(
+            "/api/v1/telemetry/endpoint/ingest",
+            json={"file_name": "endpoint_sample.jsonl"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "success")
+        self.assertEqual(
+            response.json()["result"]["events_saved"], 3
+        )
+
+
+    def test_endpoint_ingestion_rejects_invalid_path(self):
+        response = self.client.post(
+            "/api/v1/telemetry/endpoint/ingest",
+            json={"file_name": "../outside.jsonl"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_endpoint_ingestion_missing_file_returns_404(self):
+        response = self.client.post(
+            "/api/v1/telemetry/endpoint/ingest",
+            json={"file_name": "missing_endpoint.jsonl"},
+        )
+
+        self.assertEqual(response.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

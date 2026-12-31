@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-31T10:00:00Z","event_id":4624,"computer":"LAB-PC-01","provider":"Microsoft-Windows-Security-Auditing","message":"An account was successfully logged on.","user":"LAB\\analyst"}
+{"timestamp":"2026-12-31T10:02:00Z","event_id":4625,"computer":"LAB-PC-01","provider":"Microsoft-Windows-Security-Auditing","message":"An account failed to log on.","user":"LAB\\unknown"}
+{"timestamp":"2026-12-31T10:05:00Z","event_id":4688,"computer":"LAB-PC-01","provider":"Microsoft-Windows-Security-Auditing","message":"A new process has been created.","process":"example.exe","process_id":1234}
