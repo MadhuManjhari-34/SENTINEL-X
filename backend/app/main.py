@@ -1,14 +1,33 @@
 
-from fastapi import FastAPI, HTTPException
+import json
 
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.database.connection import get_db, create_tables
 from backend.app.schemas.events import EventBatch, NetworkEvent
+
 from backend.app.services.ingestion import analyse_network_events
+from backend.app.services.orchestrator import orchestrate_investigation
+from backend.app.services.audit import record_audit_event
+
+from backend.app.models.incident import IncidentRecord
+from backend.app.models.evidence import EvidenceRecord
+from backend.app.models.events import NetworkEventRecord
+from backend.app.models.audit import AuditRecord
+
 
 app = FastAPI(
     title="SENTINEL X",
     description="Governed Autonomous Cyber Defence Platform",
-    version="0.1.0",
+    version="0.4.0",
 )
+
+
+@app.on_event("startup")
+def startup():
+    create_tables()
 
 
 @app.get("/")
@@ -29,22 +48,240 @@ def health():
 
 
 @app.post("/api/v1/events/analyse")
-def analyse_single_event(event: NetworkEvent):
+def analyse_single_event(
+    event: NetworkEvent,
+    db: Session = Depends(get_db),
+):
     try:
-        return analyse_network_events([event])
-    except Exception as error:
+        return analyse_network_events([event], db)
+    except Exception:
+        db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=f"Event analysis failed: {str(error)}",
+            detail="Event analysis failed",
         )
 
 
 @app.post("/api/v1/events/batch/analyse")
-def analyse_event_batch(batch: EventBatch):
+def analyse_event_batch(
+    batch: EventBatch,
+    db: Session = Depends(get_db),
+):
     try:
-        return analyse_network_events(batch.events)
-    except Exception as error:
+        return analyse_network_events(batch.events, db)
+    except Exception:
+        db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=f"Batch analysis failed: {str(error)}",
+            detail="Batch event analysis failed",
         )
+
+
+# Shared read-only investigation assessment.
+def build_investigation(
+    incident_id: int,
+    db: Session,
+):
+    incident = db.get(IncidentRecord, incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
+        )
+
+    evidence_rows = db.execute(
+        select(EvidenceRecord, NetworkEventRecord)
+        .join(
+            NetworkEventRecord,
+            EvidenceRecord.event_id == NetworkEventRecord.id,
+            isouter=True,
+        )
+        .where(EvidenceRecord.incident_id == incident_id)
+        .order_by(EvidenceRecord.id.asc())
+    ).all()
+
+    evidence_items = []
+
+    for evidence, event in evidence_rows:
+        evidence_items.append({
+            "evidence_id": evidence.id,
+            "evidence_type": evidence.evidence_type,
+            "source": evidence.source,
+            "description": evidence.description,
+            "collected_at": evidence.collected_at,
+            "original_event": (
+                {
+                    "event_id": event.id,
+                    "timestamp": event.timestamp,
+                    "source_ip": event.source_ip,
+                    "destination_ip": event.destination_ip,
+                    "destination_port": event.destination_port,
+                    "protocol": event.protocol,
+                    "flags": event.flags,
+                }
+                if event else None
+            ),
+        })
+
+    incident_data = {
+        "incident_id": incident.id,
+        "incident_type": incident.incident_type,
+        "severity": incident.severity,
+        "source_ip": incident.source_ip,
+        "destination_ip": incident.destination_ip,
+        "destination_port": incident.destination_port,
+        "description": incident.description,
+        "status": incident.status,
+        "detected_at": incident.detected_at,
+    }
+
+    orchestration_result = orchestrate_investigation(
+        incident_data,
+        evidence_items,
+    )
+
+    return incident_data, evidence_items, orchestration_result
+
+
+# POST: Execute investigation and record audit.
+@app.post("/api/v1/incidents/{incident_id}/investigate")
+def run_investigation(
+    incident_id: int,
+    db: Session = Depends(get_db),
+):
+    try:
+        incident_data, evidence_items, orchestration_result = (
+            build_investigation(incident_id, db)
+        )
+
+        audit_record = record_audit_event(
+            db=db,
+            incident_id=incident_id,
+            event_type="INVESTIGATION_COMPLETED",
+            decision=orchestration_result["overall_status"],
+            details={
+                "evidence_count": len(evidence_items),
+                "assurance": orchestration_result[
+                    "investigation_components"
+                ]["assurance"],
+                "challenge": orchestration_result[
+                    "investigation_components"
+                ]["challenge"],
+                "policy_evaluation": orchestration_result[
+                    "policy_evaluation"
+                ],
+                "human_review_required": orchestration_result[
+                    "decision_summary"
+                ]["human_review_required"],
+                "execution_mode": "READ_ONLY",
+                "response_action_authorized": False,
+            },
+        )
+
+        db.commit()
+
+        return {
+            "incident": incident_data,
+            "investigation": {
+                "evidence_count": len(evidence_items),
+                "evidence": evidence_items,
+                "orchestration": orchestration_result,
+                "audit": {
+                    "audit_record_id": audit_record.id,
+                    "event_type": "INVESTIGATION_COMPLETED",
+                    "recorded": True,
+                },
+            },
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Investigation or audit recording failed",
+        )
+
+
+# GET: Retrieve investigation assessment without writing audit records.
+@app.get("/api/v1/incidents/{incident_id}/investigation")
+def get_investigation(
+    incident_id: int,
+    db: Session = Depends(get_db),
+):
+    incident_data, evidence_items, orchestration_result = (
+        build_investigation(incident_id, db)
+    )
+
+    latest_audit = db.execute(
+        select(AuditRecord)
+        .where(
+            AuditRecord.incident_id == incident_id,
+            AuditRecord.event_type == "INVESTIGATION_COMPLETED",
+        )
+        .order_by(AuditRecord.created_at.desc())
+    ).scalars().first()
+
+    return {
+        "incident": incident_data,
+        "investigation": {
+            "evidence_count": len(evidence_items),
+            "evidence": evidence_items,
+            "orchestration": orchestration_result,
+            "audit": (
+                {
+                    "audit_record_id": latest_audit.id,
+                    "event_type": latest_audit.event_type,
+                    "recorded": True,
+                }
+                if latest_audit else None
+            ),
+        },
+    }
+
+
+# GET: Retrieve audit history.
+@app.get("/api/v1/incidents/{incident_id}/audit")
+def get_incident_audit_history(
+    incident_id: int,
+    db: Session = Depends(get_db),
+):
+    incident = db.get(IncidentRecord, incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
+        )
+
+    audit_records = db.execute(
+        select(AuditRecord)
+        .where(AuditRecord.incident_id == incident_id)
+        .order_by(
+            AuditRecord.created_at.asc(),
+            AuditRecord.id.asc(),
+        )
+    ).scalars().all()
+
+    history = []
+
+    for record in audit_records:
+        history.append({
+            "audit_record_id": record.id,
+            "event_type": record.event_type,
+            "actor": record.actor,
+            "decision": record.decision,
+            "details": json.loads(record.details),
+            "created_at": record.created_at,
+        })
+
+    return {
+        "incident_id": incident_id,
+        "total_audit_records": len(history),
+        "audit_history": history,
+    }
+
