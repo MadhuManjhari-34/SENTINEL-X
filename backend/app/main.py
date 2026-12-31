@@ -1,16 +1,24 @@
 
 import json
+from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.database.connection import get_db, create_tables
-from backend.app.schemas.events import EventBatch, NetworkEvent
+from backend.app.schemas.events import (
+    EventBatch,
+    NetworkEvent,
+    ZeekIngestionRequest,
+    EvidenceAssociationRequest,
+)
 
 from backend.app.services.ingestion import analyse_network_events
 from backend.app.services.orchestrator import orchestrate_investigation
 from backend.app.services.audit import record_audit_event
+from backend.app.services.zeek_ingestion import ingest_zeek_logs
 
 from backend.app.models.incident import IncidentRecord
 from backend.app.models.evidence import EvidenceRecord
@@ -18,18 +26,22 @@ from backend.app.models.events import NetworkEventRecord
 from backend.app.models.audit import AuditRecord
 from backend.app.models.telemetry import TelemetryEventRecord
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_tables()
+    yield
+
 
 app = FastAPI(
     title="SENTINEL X",
     description="Governed Autonomous Cyber Defence Platform",
     version="0.4.0",
+    lifespan=lifespan,
 )
-
-
-@app.on_event("startup")
-def startup():
-    create_tables()
-
 
 @app.get("/")
 def root():
@@ -142,72 +154,14 @@ def build_investigation(
                     "event_type": telemetry.event_type,
                     "source_ip": telemetry.source_ip,
                     "destination_ip": telemetry.destination_ip,
+                    "destination_port": telemetry.destination_port,
+                    "protocol": telemetry.protocol,
                     "normalised_data": telemetry.normalised_data,
                 }
                 if telemetry else None
             ),
         })
 
-    evidence_items = []
-
-    for evidence, event, telemetry in evidence_rows:
-        evidence_items.append({
-            "evidence_id": evidence.id,
-            "evidence_type": evidence.evidence_type,
-            "source": evidence.source,
-            "description": evidence.description,
-            "collected_at": evidence.collected_at,
-
-            "original_event": (
-                {
-                    "event_id": event.id,
-                    "timestamp": event.timestamp,
-                    "source_ip": event.source_ip,
-                    "destination_ip": event.destination_ip,
-                    "destination_port": event.destination_port,
-                    "protocol": event.protocol,
-                    "flags": event.flags,
-                }
-                if event else None
-            ),
-
-            "telemetry_event": (
-                {
-                    "telemetry_event_id": telemetry.id,
-                    "timestamp": telemetry.timestamp,
-                    "source_type": telemetry.source_type,
-                    "source_vendor": telemetry.source_vendor,
-                    "event_type": telemetry.event_type,
-                    "source_ip": telemetry.source_ip,
-                    "destination_ip": telemetry.destination_ip,
-                    "normalised_data": telemetry.normalised_data,
-                }
-                if telemetry else None
-            ),
-        })
-
-    evidence_items = []
-
-    for evidence, event in evidence_rows:
-        evidence_items.append({
-            "evidence_id": evidence.id,
-            "evidence_type": evidence.evidence_type,
-            "source": evidence.source,
-            "description": evidence.description,
-            "collected_at": evidence.collected_at,
-            "original_event": (
-                {
-                    "event_id": event.id,
-                    "timestamp": event.timestamp,
-                    "source_ip": event.source_ip,
-                    "destination_ip": event.destination_ip,
-                    "destination_port": event.destination_port,
-                    "protocol": event.protocol,
-                    "flags": event.flags,
-                }
-                if event else None
-            ),
-        })
 
     incident_data = {
         "incident_id": incident.id,
@@ -370,3 +324,110 @@ def get_incident_audit_history(
         "audit_history": history,
     }
 
+
+@app.post("/api/v1/telemetry/zeek/ingest")
+def ingest_zeek_telemetry(
+    request: ZeekIngestionRequest,
+    db: Session = Depends(get_db),
+):
+    file_name = request.file_name
+
+    # Accept only a filename, not a directory path.
+    if Path(file_name).name != file_name or not file_name.endswith(".jsonl"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only JSONL filenames inside the data directory are allowed.",
+        )
+
+    file_path = (DATA_DIR / file_name).resolve()
+
+    # Prevent path traversal.
+    if not file_path.is_relative_to(DATA_DIR.resolve()):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid file path.",
+        )
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Zeek log file not found.",
+        )
+
+    try:
+        result = ingest_zeek_logs(file_path, db)
+        return {
+            "status": "success",
+            "message": "Zeek telemetry ingested successfully.",
+            "result": result,
+        }
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/v1/incidents/{incident_id}/evidence/telemetry")
+def associate_telemetry_evidence(
+    incident_id: int,
+    request: EvidenceAssociationRequest,
+    db: Session = Depends(get_db),
+):
+    incident = db.scalar(
+        select(IncidentRecord).where(IncidentRecord.id == incident_id)
+    )
+
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    telemetry = db.scalar(
+        select(TelemetryEventRecord).where(
+            TelemetryEventRecord.id == request.telemetry_event_id
+        )
+    )
+
+    if telemetry is None:
+        raise HTTPException(status_code=404, detail="Telemetry event not found")
+
+    existing = db.scalar(
+        select(EvidenceRecord).where(
+            EvidenceRecord.incident_id == incident_id,
+            EvidenceRecord.telemetry_event_id == telemetry.id,
+        )
+    )
+
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Telemetry event is already associated with this incident",
+        )
+
+    evidence = EvidenceRecord(
+        incident_id=incident_id,
+        telemetry_event_id=telemetry.id,
+        evidence_type="NETWORK_TELEMETRY",
+        source=telemetry.source_vendor,
+        description=(
+            f"{telemetry.source_vendor} {telemetry.event_type} "
+            "telemetry associated with incident."
+        ),
+        raw_data=telemetry.raw_data,
+    )
+
+    try:
+        db.add(evidence)
+        db.commit()
+        db.refresh(evidence)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to associate telemetry evidence",
+        )
+
+    return {
+        "status": "success",
+        "evidence_id": evidence.id,
+        "incident_id": incident_id,
+        "telemetry_event_id": telemetry.id,
+        "source": telemetry.source_vendor,
+        "event_type": telemetry.event_type,
+    }

@@ -48,6 +48,17 @@ class TelemetryEventRecord(Base):
         index=True,
     )
 
+    destination_port: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        index=True,
+    )
+
+    protocol: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
     raw_data: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
