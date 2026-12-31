@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,16 @@ from backend.app.models.evidence import EvidenceRecord
 from backend.app.models.events import NetworkEventRecord
 from backend.app.models.audit import AuditRecord
 from backend.app.models.telemetry import TelemetryEventRecord
+from backend.app.models.threat_intelligence import ThreatIndicatorRecord
+
+from backend.app.schemas.threat_intelligence import ThreatIndicatorCreate
+from backend.app.services.threat_intelligence_ingestion import (
+    ingest_threat_indicator,
+)
+
+from backend.app.services.threat_intelligence_matching import (
+    find_threat_intelligence_matches,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -489,4 +499,88 @@ def associate_telemetry_evidence(
         "telemetry_event_id": telemetry.id,
         "source": telemetry.source_vendor,
         "event_type": telemetry.event_type,
+    }
+
+@app.post("/api/v1/threat-intelligence/indicators")
+def create_threat_indicator(
+    indicator: ThreatIndicatorCreate,
+    db: Session = Depends(get_db),
+):
+    try:
+        result = ingest_threat_indicator(indicator, db)
+        return result
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to ingest threat intelligence indicator",
+        ) from exc
+
+
+@app.get("/api/v1/threat-intelligence/indicators")
+def get_threat_indicators(
+    indicator_type: str | None = Query(
+        default=None,
+        pattern="^(IP|DOMAIN|URL|HASH)$",
+    ),
+    source_name: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=100,
+    ),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    statement = select(ThreatIndicatorRecord)
+
+    if indicator_type:
+        statement = statement.where(
+            ThreatIndicatorRecord.indicator_type == indicator_type
+        )
+
+    if source_name:
+        statement = statement.where(
+            ThreatIndicatorRecord.source_name == source_name
+        )
+
+    statement = (
+        statement
+        .order_by(ThreatIndicatorRecord.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    records = db.scalars(statement).all()
+
+    return {
+        "count": len(records),
+        "limit": limit,
+        "offset": offset,
+        "indicators": [
+            {
+                "indicator_id": record.id,
+                "indicator_type": record.indicator_type,
+                "indicator_value": record.indicator_value,
+                "source_name": record.source_name,
+                "source_url": record.source_url,
+                "confidence": record.confidence,
+                "first_seen": record.first_seen,
+                "last_seen": record.last_seen,
+                "expires_at": record.expires_at,
+                "created_at": record.created_at,
+            }
+            for record in records
+        ],
+    }
+
+@app.get("/api/v1/threat-intelligence/matches")
+def get_threat_intelligence_matches(
+    db: Session = Depends(get_db),
+):
+    matches = find_threat_intelligence_matches(db)
+
+    return {
+        "count": len(matches),
+        "matches": matches,
     }
