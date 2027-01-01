@@ -391,10 +391,13 @@ class TestInvestigationReliability(unittest.TestCase):
         ]
 
         result = assess_evidence(evidence)
-
+        
         self.assertEqual(result["evidence_count"], 3)
-        self.assertEqual(result["unique_evidence_count"], 2)
-        self.assertEqual(result["duplicate_evidence_count"], 1)
+        self.assertEqual(result["unique_evidence_count"], 3)
+        self.assertEqual(result["unique_event_count"], 2)
+        self.assertEqual(result["duplicate_evidence_count"], 0)
+        self.assertEqual(result["duplicate_event_reference_count"], 1)
+        self.assertEqual(result["assurance_status"], "REVIEW_REQUIRED")
 
     
     def test_duplicate_evidence_requires_human_review(self):
@@ -534,7 +537,37 @@ class TestInvestigationReliability(unittest.TestCase):
             result["corroboration_status"],
             "NOT_ESTABLISHED",
         )
+
+
     
+    def test_unique_evidence_and_unique_events_are_counted_separately(self):
+        evidence = [
+            {
+                "evidence_id": 101,
+                "evidence_type": "NETWORK_EVENT",
+                "original_event": {"event_id": 501},
+            },
+            {
+                "evidence_id": 102,
+                "evidence_type": "NETWORK_EVENT",
+                "original_event": {"event_id": 501},
+            },
+            {
+                "evidence_id": 103,
+                "evidence_type": "NETWORK_EVENT",
+                "original_event": {"event_id": 502},
+            },
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(result["evidence_count"], 3)
+        self.assertEqual(result["unique_evidence_count"], 3)
+        self.assertEqual(result["unique_event_count"], 2)
+        self.assertEqual(result["duplicate_evidence_count"], 0)
+        self.assertEqual(result["duplicate_event_reference_count"], 1)
+        self.assertEqual(result["assurance_status"], "REVIEW_REQUIRED")
+
 
 if __name__ == "__main__":
     unittest.main()

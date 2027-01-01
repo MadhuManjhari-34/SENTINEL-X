@@ -18,7 +18,6 @@ def _get_source_domain(item: dict[str, Any]) -> str:
 
     source = str(item.get("source", "")).upper()
 
-    # Prefer the explicit telemetry source type.
     if source_type in {
         "NETWORK",
         "ENDPOINT",
@@ -31,7 +30,6 @@ def _get_source_domain(item: dict[str, Any]) -> str:
             else source_type
         )
 
-    # Otherwise classify using the evidence type.
     if "THREAT" in evidence_type:
         return "THREAT_INTELLIGENCE"
 
@@ -41,7 +39,6 @@ def _get_source_domain(item: dict[str, Any]) -> str:
     if "NETWORK" in evidence_type:
         return "NETWORK"
 
-    # Finally, use the recorded source label.
     if "THREAT" in source or "INTEL" in source:
         return "THREAT_INTELLIGENCE"
 
@@ -71,6 +68,7 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             "unique_evidence_count": 0,
             "unique_event_count": 0,
             "duplicate_evidence_count": 0,
+            "duplicate_event_reference_count": 0,
             "linked_evidence_count": 0,
             "unlinked_evidence_count": 0,
             "evidence_types": {},
@@ -87,54 +85,60 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             ),
         }
 
-    seen_references = set()
-    duplicate_count = 0
+    seen_evidence_ids = set()
+    seen_event_references = set()
+
+    duplicate_evidence_count = 0
+    duplicate_event_reference_count = 0
 
     for index, item in enumerate(evidence_items):
-        original_event = item.get("original_event")
-        telemetry_event = item.get("telemetry_event")
 
-        if (
-            original_event is not None
-            and original_event.get("event_id") is not None
-        ):
-            reference = ("event", original_event["event_id"])
+        evidence_id = item.get("evidence_id")
 
-        elif (
-            telemetry_event is not None
-            and telemetry_event.get("telemetry_event_id") is not None
-        ):
-            reference = (
-                "telemetry",
-                telemetry_event["telemetry_event_id"],
+        if evidence_id is not None:
+            if evidence_id in seen_evidence_ids:
+                duplicate_evidence_count += 1
+            else:
+                seen_evidence_ids.add(evidence_id)
+
+        event_references = []
+
+        original_event = item.get("original_event") or {}
+        telemetry_event = item.get("telemetry_event") or {}
+
+        if original_event.get("event_id") is not None:
+            event_references.append(
+                ("network", original_event["event_id"])
             )
 
-        elif item.get("evidence_id") is not None:
-            reference = ("evidence", item["evidence_id"])
+        if telemetry_event.get("telemetry_event_id") is not None:
+            event_references.append(
+                ("telemetry", telemetry_event["telemetry_event_id"])
+            )
 
-        else:
-            reference = ("unidentified", index)
+        for reference in event_references:
+            if reference in seen_event_references:
+                duplicate_event_reference_count += 1
+            else:
+                seen_event_references.add(reference)
 
-        if reference in seen_references:
-            duplicate_count += 1
-        else:
-            seen_references.add(reference)
+    unique_evidence_count = (
+        len(seen_evidence_ids)
+        + sum(
+            1 for item in evidence_items
+            if item.get("evidence_id") is None
+        )
+    )
 
-    unique_evidence_count = total_evidence - duplicate_count
+    unique_event_count = len(seen_event_references)
 
     def has_valid_provenance(item: dict[str, Any]) -> bool:
-        original_event = item.get("original_event")
-        telemetry_event = item.get("telemetry_event")
+        original_event = item.get("original_event") or {}
+        telemetry_event = item.get("telemetry_event") or {}
 
         return bool(
-            (
-                original_event is not None
-                and original_event.get("event_id") is not None
-            )
-            or (
-                telemetry_event is not None
-                and telemetry_event.get("telemetry_event_id") is not None
-            )
+            original_event.get("event_id") is not None
+            or telemetry_event.get("telemetry_event_id") is not None
         )
 
     linked_count = sum(
@@ -160,7 +164,6 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
         for item in evidence_items
     })
 
-    # UNKNOWN is not counted as an independently established domain.
     known_domains = [
         domain for domain in source_domains
         if domain != "UNKNOWN"
@@ -176,9 +179,14 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
 
     findings = []
 
-    if duplicate_count > 0:
+    if duplicate_evidence_count > 0:
         findings.append(
-            f"{duplicate_count} duplicate evidence reference(s) detected."
+            f"{duplicate_evidence_count} duplicate evidence record(s) detected."
+        )
+
+    if duplicate_event_reference_count > 0:
+        findings.append(
+            f"{duplicate_event_reference_count} repeated source event reference(s) detected."
         )
 
     if unlinked_count > 0:
@@ -209,11 +217,11 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             "relying on the evidence."
         )
 
-    elif duplicate_count > 0:
+    elif duplicate_evidence_count > 0 or duplicate_event_reference_count > 0:
         status = "REVIEW_REQUIRED"
         recommendation = (
-            "Duplicate evidence references were detected. "
-            "Review repeated records and assess unique evidence."
+            "Repeated evidence records or source event references were detected. "
+            "Review their provenance and assess unique evidence."
         )
 
     elif independent_source_domains <= 1:
@@ -234,8 +242,9 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
         "assurance_status": status,
         "evidence_count": total_evidence,
         "unique_evidence_count": unique_evidence_count,
-        "unique_event_count": unique_evidence_count,
-        "duplicate_evidence_count": duplicate_count,
+        "unique_event_count": unique_event_count,
+        "duplicate_evidence_count": duplicate_evidence_count,
+        "duplicate_event_reference_count": duplicate_event_reference_count,
         "linked_evidence_count": linked_count,
         "unlinked_evidence_count": unlinked_count,
         "evidence_types": dict(evidence_types),
