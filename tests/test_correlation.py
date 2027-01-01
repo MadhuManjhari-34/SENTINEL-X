@@ -192,5 +192,73 @@ class TestCorrelation(unittest.TestCase):
         self.assertEqual(incidents[0]["alert_count"], 3)
         self.assertEqual(incidents[0]["severity"], "HIGH")
 
+
+    
+    def test_different_protocols_remain_separate(self):
+        base = {
+            "type": "NETWORK_ACTIVITY",
+            "severity": "MEDIUM",
+            "source_ip": "10.0.0.5",
+            "destination_ip": "192.0.2.10",
+        }
+
+        alerts = [
+            {**base, "protocol": "TCP"},
+            {**base, "protocol": "UDP"},
+        ]
+
+        result = correlate_alerts(alerts)
+
+        self.assertEqual(len(result), 2)
+
+    def test_same_protocol_alerts_are_grouped(self):
+        base = {
+            "type": "NETWORK_ACTIVITY",
+            "severity": "MEDIUM",
+            "source_ip": "10.0.0.5",
+            "destination_ip": "192.0.2.10",
+            "protocol": "TCP",
+        }
+
+        result = correlate_alerts([
+            base,
+            {**base, "type": "PORT_SCAN_INDICATOR"},
+        ])
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["protocol"], "TCP")
+
+    def test_invalid_timestamp_is_rejected(self):
+        alert = {
+            "type": "NETWORK_ACTIVITY",
+            "severity": "HIGH",
+            "source_ip": "10.0.0.5",
+            "destination_ip": "192.0.2.10",
+            "event_timestamps": ["not-a-valid-timestamp"],
+        }
+
+        with self.assertRaises(ValueError):
+            correlate_alerts([alert])
+
+    def test_untimed_alerts_report_missing_temporal_correlation(self):
+        alert = {
+            "type": "NETWORK_ACTIVITY",
+            "severity": "HIGH",
+            "source_ip": "10.0.0.5",
+            "destination_ip": "192.0.2.10",
+        }
+
+        result = correlate_alerts([alert])
+
+        self.assertEqual(
+            result[0]["correlation_method"],
+            "IP_PROTOCOL_GROUPING_UNTIMED",
+        )
+        self.assertIn(
+            "Temporal correlation has not been established.",
+            result[0]["correlation_explanation"],
+        )
+    
+
 if __name__ == "__main__":
     unittest.main()
