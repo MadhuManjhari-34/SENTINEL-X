@@ -46,36 +46,67 @@ def challenge_investigation(
             "corroborate this network activity?"
         )
 
-    linked_events = [
-        item["original_event"]
-        for item in evidence_items
-        if item.get("original_event") is not None
-    ]
+    linked_events = []
+    unlinked_count = 0
 
-    if len(linked_events) != len(evidence_items):
+    for item in evidence_items:
+        original_event = item.get("original_event")
+        telemetry_event = item.get("telemetry_event")
+
+        if (
+            original_event is not None
+            and original_event.get("event_id") is not None
+        ):
+            linked_events.append({
+                "reference_type": "NETWORK_EVENT",
+                "reference_id": original_event["event_id"],
+                "source_ip": original_event.get("source_ip"),
+                "destination_ip": original_event.get("destination_ip"),
+                "destination_port": original_event.get("destination_port"),
+                "protocol": original_event.get("protocol"),
+                "flags": original_event.get("flags"),
+            })
+
+        elif (
+            telemetry_event is not None
+            and telemetry_event.get("telemetry_event_id") is not None
+        ):
+            linked_events.append({
+                "reference_type": "TELEMETRY_EVENT",
+                "reference_id": telemetry_event["telemetry_event_id"],
+                "source_ip": telemetry_event.get("source_ip"),
+                "destination_ip": telemetry_event.get("destination_ip"),
+                "destination_port": telemetry_event.get("destination_port"),
+                "protocol": telemetry_event.get("protocol"),
+                "flags": telemetry_event.get("flags"),
+            })
+
+        else:
+            unlinked_count += 1
+
+    if unlinked_count > 0:
         challenges.append({
             "type": "INCOMPLETE_PROVENANCE",
             "severity": "HIGH",
             "observation": (
-                "Some evidence records do not have linked original events."
+                f"{unlinked_count} evidence record(s) do not have "
+                "a valid linked original event or telemetry record."
             ),
         })
 
         unresolved_questions.append(
-            "Can the missing original event references be recovered?"
+            "Can the missing original event or telemetry references "
+            "be recovered?"
         )
 
-    # Check whether evidence relates to the incident's network endpoints.
-
-
-    # Detect conflicting details for the same original event reference.
+    # Detect conflicting details for the same referenced event.
     event_references = {}
 
     for event in linked_events:
-        event_id = event.get("event_id")
-
-        if event_id is None:
-            continue
+        reference = (
+            event["reference_type"],
+            event["reference_id"],
+        )
 
         event_details = {
             "source_ip": event.get("source_ip"),
@@ -85,26 +116,25 @@ def challenge_investigation(
             "flags": event.get("flags"),
         }
 
-        if event_id in event_references:
-            if event_references[event_id] != event_details:
+        if reference in event_references:
+            if event_references[reference] != event_details:
                 challenges.append({
                     "type": "CONFLICTING_EVENT_DETAILS",
                     "severity": "HIGH",
                     "observation": (
                         f"Conflicting details were found for "
-                        f"original event {event_id}."
+                        f"{reference[0]} {reference[1]}."
                     ),
                 })
 
                 unresolved_questions.append(
                     f"Which record contains the correct details "
-                    f"for original event {event_id}?"
+                    f"for {reference[0]} {reference[1]}?"
                 )
         else:
-            event_references[event_id] = event_details
+            event_references[reference] = event_details
 
-
-
+    # Check whether linked evidence relates to incident endpoints.
     for event in linked_events:
         if (
             event.get("source_ip") != incident.get("source_ip")
@@ -114,7 +144,7 @@ def challenge_investigation(
                 "type": "ENDPOINT_MISMATCH",
                 "severity": "HIGH",
                 "observation": (
-                    f"Event {event.get('event_id')} does not match "
+                    f"Event {event['reference_id']} does not match "
                     "the incident's source and destination IP addresses."
                 ),
             })
@@ -137,7 +167,7 @@ def challenge_investigation(
         "challenge_count": len(challenges),
         "challenges": challenges,
         "unresolved_questions": unresolved_questions,
-         "assessment": (
+        "assessment": (
             "REQUIRES_REVIEW"
             if any(
                 challenge["type"] != "NO_OBVIOUS_CONTRADICTION"

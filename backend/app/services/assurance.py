@@ -7,24 +7,33 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
     """
     Evaluate evidence completeness, provenance and duplication.
 
-    This is a deterministic baseline assurance check.
-    It does not confirm whether an incident is malicious.
+    Supports both original network events and stored telemetry.
+    This deterministic check does not confirm malicious activity.
     """
 
     total_evidence = len(evidence_items)
 
-    # Identify repeated references to the same original event.
     seen_references = set()
     duplicate_count = 0
 
     for index, item in enumerate(evidence_items):
         original_event = item.get("original_event")
+        telemetry_event = item.get("telemetry_event")
 
         if (
             original_event is not None
             and original_event.get("event_id") is not None
         ):
             reference = ("event", original_event["event_id"])
+
+        elif (
+            telemetry_event is not None
+            and telemetry_event.get("telemetry_event_id") is not None
+        ):
+            reference = (
+                "telemetry",
+                telemetry_event["telemetry_event_id"],
+            )
 
         elif item.get("evidence_id") is not None:
             reference = ("evidence", item["evidence_id"])
@@ -39,7 +48,6 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
 
     unique_evidence_count = total_evidence - duplicate_count
 
-    # Handle an investigation with no evidence.
     if total_evidence == 0:
         return {
             "assurance_status": "INSUFFICIENT",
@@ -58,11 +66,25 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             ),
         }
 
-    # Evaluate provenance.
+    def has_valid_provenance(item: dict[str, Any]) -> bool:
+        original_event = item.get("original_event")
+        telemetry_event = item.get("telemetry_event")
+
+        has_original_event = (
+            original_event is not None
+            and original_event.get("event_id") is not None
+        )
+
+        has_telemetry_event = (
+            telemetry_event is not None
+            and telemetry_event.get("telemetry_event_id") is not None
+        )
+
+        return has_original_event or has_telemetry_event
+
     linked_count = sum(
-        1
-        for item in evidence_items
-        if item.get("original_event") is not None
+        1 for item in evidence_items
+        if has_valid_provenance(item)
     )
 
     unlinked_count = total_evidence - linked_count
@@ -82,7 +104,7 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
     if unlinked_count > 0:
         findings.append(
             f"{unlinked_count} evidence record(s) have no "
-            "linked original network event."
+            "valid linked original event or telemetry record."
         )
 
     if len(evidence_types) == 1:
@@ -93,23 +115,21 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
 
     if linked_count == total_evidence:
         findings.append(
-            "All evidence records have linked original events."
+            "All evidence records have valid linked provenance."
         )
 
-    # Determine assurance status.
     if unlinked_count > 0:
         status = "PROVENANCE_INCOMPLETE"
         recommendation = (
-            "Verify missing event references before relying "
-            "on the evidence."
+            "Verify missing event or telemetry references before "
+            "relying on the evidence."
         )
 
     elif duplicate_count > 0:
         status = "REVIEW_REQUIRED"
         recommendation = (
             "Duplicate evidence references were detected. "
-            "Review the repeated records and assess the "
-            "investigation using unique evidence only."
+            "Review repeated records and assess unique evidence."
         )
 
     elif len(evidence_types) == 1:

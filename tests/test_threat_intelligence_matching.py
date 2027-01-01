@@ -7,6 +7,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.app.database.connection import Base
+from backend.app.models.evidence import EvidenceRecord
+from backend.app.models.incident import IncidentRecord
 from backend.app.models.telemetry import TelemetryEventRecord
 from backend.app.models.threat_intelligence import ThreatIndicatorRecord
 from backend.app.services.threat_intelligence_matching import (
@@ -40,6 +42,8 @@ class TestThreatIntelligenceMatching(unittest.TestCase):
 
     def tearDown(self):
         self.db.rollback()
+        self.db.query(EvidenceRecord).delete()
+        self.db.query(IncidentRecord).delete()
         self.db.query(TelemetryEventRecord).delete()
         self.db.query(ThreatIndicatorRecord).delete()
         self.db.commit()
@@ -70,6 +74,31 @@ class TestThreatIntelligenceMatching(unittest.TestCase):
         self.db.add(event)
         self.db.commit()
         return event
+
+    def add_incident(self):
+        incident = IncidentRecord(
+            incident_type="NETWORK_ACTIVITY",
+            severity="MEDIUM",
+            source_ip="192.0.2.10",
+            destination_ip="192.0.2.55",
+            destination_port=443,
+            description="Synthetic test incident",
+        )
+        self.db.add(incident)
+        self.db.commit()
+        return incident
+
+    def associate_telemetry(self, incident, event):
+        evidence = EvidenceRecord(
+            incident_id=incident.id,
+            telemetry_event_id=event.id,
+            evidence_type="NETWORK_TELEMETRY",
+            source="TEST",
+            description="Synthetic telemetry evidence",
+        )
+        self.db.add(evidence)
+        self.db.commit()
+        return evidence
 
     def test_source_ip_match(self):
         indicator = self.add_indicator()
@@ -108,6 +137,46 @@ class TestThreatIntelligenceMatching(unittest.TestCase):
         matches = find_threat_intelligence_matches(self.db)
 
         self.assertEqual(matches, [])
+
+    def test_incident_scoped_matching_returns_associated_telemetry(self):
+        self.add_indicator()
+
+        incident = self.add_incident()
+        event = self.add_telemetry(source_ip="192.0.2.55")
+
+        self.associate_telemetry(incident, event)
+
+        matches = find_threat_intelligence_matches(
+            self.db,
+            incident_id=incident.id,
+        )
+
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["telemetry_event_id"], event.id)
+
+    def test_incident_scoped_matching_excludes_other_incidents(self):
+        self.add_indicator()
+
+        incident_one = self.add_incident()
+        incident_two = self.add_incident()
+
+        event_one = self.add_telemetry(source_ip="192.0.2.55")
+        event_two = self.add_telemetry(source_ip="192.0.2.55")
+
+        self.associate_telemetry(incident_one, event_one)
+        self.associate_telemetry(incident_two, event_two)
+
+        matches = find_threat_intelligence_matches(
+            self.db,
+            incident_id=incident_one.id,
+        )
+
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["telemetry_event_id"], event_one.id)
+        self.assertNotEqual(
+            matches[0]["telemetry_event_id"],
+            event_two.id,
+        )
 
 
 if __name__ == "__main__":

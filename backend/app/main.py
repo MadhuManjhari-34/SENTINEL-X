@@ -40,6 +40,11 @@ from backend.app.services.threat_intelligence_matching import (
     find_threat_intelligence_matches,
 )
 
+from backend.app.services.threat_intelligence_matching import (
+    find_threat_intelligence_matches,
+)
+
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 
@@ -105,6 +110,7 @@ def analyse_event_batch(
 
 
 # Shared read-only investigation assessment.
+
 def build_investigation(
     incident_id: int,
     db: Session,
@@ -176,7 +182,6 @@ def build_investigation(
             ),
         })
 
-
     incident_data = {
         "incident_id": incident.id,
         "incident_type": incident.incident_type,
@@ -189,12 +194,29 @@ def build_investigation(
         "detected_at": incident.detected_at,
     }
 
+    # Retrieve threat intelligence matches for this incident only.
+    threat_intelligence_matches = find_threat_intelligence_matches(
+        db,
+        incident_id=incident_id,
+    )
+
+    # Keep intelligence matches separate from independent evidence.
     orchestration_result = orchestrate_investigation(
         incident_data,
         evidence_items,
     )
 
+    orchestration_result["threat_intelligence"] = {
+        "match_count": len(threat_intelligence_matches),
+        "matches": threat_intelligence_matches,
+        "assessment_note": (
+            "Threat intelligence matches are contextual signals, "
+            "not independent proof of compromise."
+        ),
+    }
+
     return incident_data, evidence_items, orchestration_result
+
 
 
 # POST: Execute investigation and record audit.
