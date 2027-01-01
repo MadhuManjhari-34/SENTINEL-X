@@ -13,6 +13,7 @@ from backend.app.schemas.events import (
     NetworkEvent,
     ZeekIngestionRequest,
     EvidenceAssociationRequest,
+    NetworkEvidenceAssociationRequest,
     EndpointIngestionRequest,
 )
 from backend.app.services.endpoint_ingestion import (
@@ -605,4 +606,80 @@ def get_threat_intelligence_matches(
     return {
         "count": len(matches),
         "matches": matches,
+    }
+
+@app.post("/api/v1/incidents/{incident_id}/evidence/network")
+def associate_network_evidence(
+    incident_id: int,
+    request: NetworkEvidenceAssociationRequest,
+    db: Session = Depends(get_db),
+):
+    incident = db.get(IncidentRecord, incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
+        )
+
+    event = db.get(NetworkEventRecord, request.event_id)
+
+    if event is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Network event not found",
+        )
+
+    existing = db.scalar(
+        select(EvidenceRecord).where(
+            EvidenceRecord.incident_id == incident_id,
+            EvidenceRecord.event_id == event.id,
+        )
+    )
+
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Network event is already associated with this incident",
+        )
+
+    evidence = EvidenceRecord(
+        incident_id=incident_id,
+        event_id=event.id,
+        evidence_type="NETWORK_EVENT",
+        source="SENTINEL_X_NETWORK_INGESTION",
+        description=(
+            f"Original network event: {event.protocol} traffic "
+            f"from {event.source_ip} to {event.destination_ip}:"
+            f"{event.destination_port}."
+        ),
+        raw_data=json.dumps({
+            "timestamp": event.timestamp.isoformat(),
+            "source_ip": event.source_ip,
+            "destination_ip": event.destination_ip,
+            "destination_port": event.destination_port,
+            "protocol": event.protocol,
+            "flags": event.flags,
+        }),
+    )
+
+    try:
+        db.add(evidence)
+        db.commit()
+        db.refresh(evidence)
+
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to associate network evidence",
+        ) from exc
+
+    return {
+        "status": "success",
+        "evidence_id": evidence.id,
+        "incident_id": incident_id,
+        "event_id": event.id,
+        "source": evidence.source,
+        "event_type": evidence.evidence_type,
     }

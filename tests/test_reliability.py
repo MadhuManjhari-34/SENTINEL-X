@@ -435,5 +435,106 @@ class TestInvestigationReliability(unittest.TestCase):
             result["decision_summary"]["response_action_authorized"]
         )
 
+
+    
+    def test_network_and_endpoint_domains_detected(self):
+        evidence = [
+            {
+                "evidence_id": 201,
+                "evidence_type": "NETWORK_EVENT",
+                "source": "ZEEK",
+                "original_event": {"event_id": 301},
+            },
+            {
+                "evidence_id": 202,
+                "evidence_type": "ENDPOINT_EVENT",
+                "source": "WINDOWS",
+                "telemetry_event": {
+                    "telemetry_event_id": 302,
+                    "source_type": "ENDPOINT",
+                },
+            },
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(
+            result["source_domains"],
+            ["ENDPOINT", "NETWORK"],
+        )
+        self.assertEqual(result["independent_source_domains"], 2)
+        self.assertEqual(
+            result["corroboration_status"],
+            "CROSS_DOMAIN_EVIDENCE_PRESENT",
+        )
+
+    def test_network_only_evidence_is_not_cross_domain(self):
+        evidence = [
+            {
+                "evidence_id": 203,
+                "evidence_type": "NETWORK_EVENT",
+                "source": "SENTINEL_X_NETWORK_INGESTION",
+                "original_event": {"event_id": 303},
+            },
+            {
+                "evidence_id": 204,
+                "evidence_type": "NETWORK_TELEMETRY",
+                "source": "ZEEK",
+                "telemetry_event": {
+                    "telemetry_event_id": 304,
+                    "source_type": "NETWORK",
+                },
+            },
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(result["independent_source_domains"], 1)
+        self.assertEqual(
+            result["corroboration_status"],
+            "NOT_ESTABLISHED",
+        )
+
+    def test_threat_intelligence_domain_detected(self):
+        evidence = [
+            {
+                "evidence_id": 205,
+                "evidence_type": "THREAT_INTELLIGENCE",
+                "source": "SENTINEL_TEST_FEED",
+                "telemetry_event": {
+                    "telemetry_event_id": 305,
+                    "source_type": "THREAT_INTEL",
+                },
+            },
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(
+            result["source_domains"],
+            ["THREAT_INTELLIGENCE"],
+        )
+        self.assertEqual(result["independent_source_domains"], 1)
+
+    def test_unknown_source_is_not_independent_domain(self):
+        evidence = [
+            {
+                "evidence_id": 206,
+                "evidence_type": "UNKNOWN_EVENT",
+                "source": "UNRECOGNISED_SOURCE",
+                "original_event": {"event_id": 306},
+            },
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(result["source_domains"], ["UNKNOWN"])
+        self.assertEqual(result["independent_source_domains"], 0)
+        self.assertEqual(
+            result["corroboration_status"],
+            "NOT_ESTABLISHED",
+        )
+    
+
 if __name__ == "__main__":
     unittest.main()

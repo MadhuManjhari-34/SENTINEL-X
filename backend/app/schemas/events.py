@@ -88,5 +88,9 @@ class ZeekIngestionRequest(BaseModel):
 class EvidenceAssociationRequest(BaseModel):
     telemetry_event_id: int = Field(gt=0)
 
+
+class NetworkEvidenceAssociationRequest(BaseModel):
+    event_id: int = Field(gt=0)    
+
 class EndpointIngestionRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=100)
