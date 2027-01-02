@@ -141,12 +141,31 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             or telemetry_event.get("telemetry_event_id") is not None
         )
 
+    
+    invalid_reference_count = sum(
+        1
+        for item in evidence_items
+        if (
+            item.get("event_reference_id") is not None
+            and not has_valid_provenance(item)
+        )
+    )
+
     linked_count = sum(
-        1 for item in evidence_items
+        1
+        for item in evidence_items
         if has_valid_provenance(item)
     )
 
-    unlinked_count = total_evidence - linked_count
+    unlinked_count = sum(
+        1
+        for item in evidence_items
+        if (
+            item.get("event_reference_id") is None
+            and not has_valid_provenance(item)
+        )
+    )
+
 
     evidence_types = Counter(
         item.get("evidence_type", "UNKNOWN")
@@ -210,18 +229,30 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
             "All evidence records have valid linked provenance."
         )
 
-    if unlinked_count > 0:
+    if invalid_reference_count > 0:
+        status = "PROVENANCE_INVALID"
+        recommendation = (
+            "One or more evidence records reference source events "
+            "that could not be resolved. Verify the references "
+            "before relying on this evidence."
+        )
+
+    elif unlinked_count > 0:
         status = "PROVENANCE_INCOMPLETE"
         recommendation = (
             "Verify missing event or telemetry references before "
             "relying on the evidence."
         )
 
-    elif duplicate_evidence_count > 0 or duplicate_event_reference_count > 0:
+    elif (
+        duplicate_evidence_count > 0
+        or duplicate_event_reference_count > 0
+    ):
         status = "REVIEW_REQUIRED"
         recommendation = (
-            "Repeated evidence records or source event references were detected. "
-            "Review their provenance and assess unique evidence."
+            "Repeated evidence records or source event references "
+            "were detected. Review their provenance and assess "
+            "unique evidence."
         )
 
     elif independent_source_domains <= 1:
@@ -254,4 +285,5 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
         "corroboration_status": corroboration_status,
         "findings": findings,
         "recommendation": recommendation,
+        "invalid_reference_count": invalid_reference_count,
     }

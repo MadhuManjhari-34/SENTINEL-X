@@ -391,7 +391,7 @@ class TestInvestigationReliability(unittest.TestCase):
         ]
 
         result = assess_evidence(evidence)
-        
+
         self.assertEqual(result["evidence_count"], 3)
         self.assertEqual(result["unique_evidence_count"], 3)
         self.assertEqual(result["unique_event_count"], 2)
@@ -567,6 +567,32 @@ class TestInvestigationReliability(unittest.TestCase):
         self.assertEqual(result["duplicate_evidence_count"], 0)
         self.assertEqual(result["duplicate_event_reference_count"], 1)
         self.assertEqual(result["assurance_status"], "REVIEW_REQUIRED")
+
+
+    
+    def test_missing_source_event_is_detected_as_invalid_provenance(self):
+        evidence = [
+            {
+                "evidence_id": 301,
+                "evidence_type": "NETWORK_EVENT",
+                "event_reference_id": 999,
+                "original_event": None,
+                "telemetry_event": None,
+            }
+        ]
+
+        result = assess_evidence(evidence)
+
+        self.assertEqual(
+            result["invalid_reference_count"],
+            1
+        )
+
+        self.assertEqual(
+            result["assurance_status"],
+            "PROVENANCE_INVALID"
+        )
+    
 
 
 if __name__ == "__main__":
