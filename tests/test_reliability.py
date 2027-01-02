@@ -592,7 +592,59 @@ class TestInvestigationReliability(unittest.TestCase):
             result["assurance_status"],
             "PROVENANCE_INVALID"
         )
+
+
     
+    def test_syn_flood_alternative_explanation(self):
+        result = challenge_investigation(self.incident, [])
+
+        alternatives = result["alternative_explanations"]
+
+        self.assertTrue(
+            any(
+                item["hypothesis"] == "LEGITIMATE_TRAFFIC_SPIKE"
+                for item in alternatives
+            )
+        )
+
+    def test_port_scan_alternative_explanation(self):
+        incident = {
+            **self.incident,
+            "incident_type": "PORT_SCAN_INDICATOR",
+        }
+
+        result = challenge_investigation(incident, [])
+
+        alternatives = result["alternative_explanations"]
+
+        self.assertTrue(
+            any(
+                item["hypothesis"] == "AUTHORISED_SECURITY_SCANNING"
+                for item in alternatives
+            )
+        )
+
+    def test_unknown_incident_has_no_unsupported_hypothesis(self):
+        incident = {
+            **self.incident,
+            "incident_type": "UNKNOWN_INDICATOR",
+        }
+
+        result = challenge_investigation(incident, [])
+
+        self.assertEqual(
+            result["alternative_explanations"],
+            []
+        )
+
+    def test_alternative_explanations_are_not_confirmed_facts(self):
+        result = challenge_investigation(self.incident, [])
+
+        for item in result["alternative_explanations"]:
+            self.assertIn("verification_needed", item)
+            self.assertNotIn("confirmed", item)
+            self.assertNotIn("is_true", item)
+
 
 
 if __name__ == "__main__":

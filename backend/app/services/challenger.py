@@ -1,6 +1,46 @@
 
 from typing import Any
 
+def generate_alternative_explanations(
+    incident: dict[str, Any],
+) -> list[dict[str, Any]]:
+
+    incident_type = str(
+        incident.get("incident_type", "")
+    ).upper()
+
+    alternatives = []
+
+    if "PORT_SCAN" in incident_type:
+        alternatives.append({
+            "hypothesis": "AUTHORISED_SECURITY_SCANNING",
+            "description": (
+                "The observed connection pattern may result "
+                "from an authorised vulnerability assessment."
+            ),
+            "verification_needed": [
+                "Check approved scanning schedules.",
+                "Identify the originating host and owner.",
+                "Compare activity with authorised scan records.",
+            ],
+        })
+
+    elif "SYN_FLOOD" in incident_type:
+        alternatives.append({
+            "hypothesis": "LEGITIMATE_TRAFFIC_SPIKE",
+            "description": (
+                "The traffic spike may result from a legitimate "
+                "increase in connection requests."
+            ),
+            "verification_needed": [
+                "Check historical traffic baselines.",
+                "Review application traffic and service health.",
+                "Correlate with deployment or campaign activity.",
+            ],
+        })
+
+    return alternatives
+
 
 def challenge_investigation(
     incident: dict[str, Any],
@@ -14,6 +54,7 @@ def challenge_investigation(
 
     challenges = []
     unresolved_questions = []
+    alternative_explanations = generate_alternative_explanations(incident)
 
     if not evidence_items:
         challenges.append({
@@ -167,6 +208,7 @@ def challenge_investigation(
         "challenge_count": len(challenges),
         "challenges": challenges,
         "unresolved_questions": unresolved_questions,
+        "alternative_explanations": alternative_explanations,
         "assessment": (
             "REQUIRES_REVIEW"
             if any(
