@@ -133,39 +133,69 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
     unique_event_count = len(seen_event_references)
 
     def has_valid_provenance(item: dict[str, Any]) -> bool:
-        original_event = item.get("original_event") or {}
-        telemetry_event = item.get("telemetry_event") or {}
+        original_event = item.get("original_event")
+        telemetry_event = item.get("telemetry_event")
 
-        return bool(
-            original_event.get("event_id") is not None
-            or telemetry_event.get("telemetry_event_id") is not None
+        network_reference = item.get("event_reference_id")
+        telemetry_reference = item.get("telemetry_reference_id")
+
+        network_valid = (
+            original_event is not None
+            and original_event.get("event_id") is not None
+            and (
+                network_reference is None
+                or original_event.get("event_id") == network_reference
+            )
         )
 
-    
+        telemetry_valid = (
+            telemetry_event is not None
+            and telemetry_event.get("telemetry_event_id") is not None
+            and (
+                telemetry_reference is None
+                or telemetry_event.get("telemetry_event_id")
+                == telemetry_reference
+            )
+        )
+
+        return network_valid or telemetry_valid
+
     invalid_reference_count = sum(
         1
         for item in evidence_items
         if (
-            item.get("event_reference_id") is not None
-            and not has_valid_provenance(item)
+            (
+                item.get("event_reference_id") is not None
+                and not (
+                    item.get("original_event") is not None
+                    and item["original_event"].get("event_id")
+                    == item["event_reference_id"]
+                )
+            )
+            or (
+                item.get("telemetry_reference_id") is not None
+                and not (
+                    item.get("telemetry_event") is not None
+                    and item["telemetry_event"].get("telemetry_event_id")
+                    == item["telemetry_reference_id"]
+                )
+            )
         )
     )
 
     linked_count = sum(
-        1
-        for item in evidence_items
+        1 for item in evidence_items
         if has_valid_provenance(item)
     )
 
     unlinked_count = sum(
-        1
-        for item in evidence_items
+        1 for item in evidence_items
         if (
             item.get("event_reference_id") is None
+            and item.get("telemetry_reference_id") is None
             and not has_valid_provenance(item)
         )
     )
-
 
     evidence_types = Counter(
         item.get("evidence_type", "UNKNOWN")
@@ -198,6 +228,11 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
 
     findings = []
 
+    if invalid_reference_count > 0:
+        findings.append(
+            f"{invalid_reference_count} invalid source reference(s) detected."
+        )
+
     if duplicate_evidence_count > 0:
         findings.append(
             f"{duplicate_evidence_count} duplicate evidence record(s) detected."
@@ -210,8 +245,7 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
 
     if unlinked_count > 0:
         findings.append(
-            f"{unlinked_count} evidence record(s) have no "
-            "valid linked original event or telemetry record."
+            f"{unlinked_count} evidence record(s) have no valid linked original event or telemetry record."
         )
 
     if independent_source_domains <= 1:
@@ -232,41 +266,31 @@ def assess_evidence(evidence_items: list[dict[str, Any]]) -> dict:
     if invalid_reference_count > 0:
         status = "PROVENANCE_INVALID"
         recommendation = (
-            "One or more evidence records reference source events "
-            "that could not be resolved. Verify the references "
-            "before relying on this evidence."
+            "Verify unresolved source references before relying on this evidence."
         )
 
     elif unlinked_count > 0:
         status = "PROVENANCE_INCOMPLETE"
         recommendation = (
-            "Verify missing event or telemetry references before "
-            "relying on the evidence."
+            "Verify missing event or telemetry references before relying on the evidence."
         )
 
-    elif (
-        duplicate_evidence_count > 0
-        or duplicate_event_reference_count > 0
-    ):
+    elif duplicate_evidence_count > 0 or duplicate_event_reference_count > 0:
         status = "REVIEW_REQUIRED"
         recommendation = (
-            "Repeated evidence records or source event references "
-            "were detected. Review their provenance and assess "
-            "unique evidence."
+            "Review repeated evidence records and source event references."
         )
 
     elif independent_source_domains <= 1:
         status = "EVIDENCE_LIMITED"
         recommendation = (
-            "Collect evidence from additional independent telemetry "
-            "domains before reaching a high-confidence conclusion."
+            "Collect evidence from additional independent telemetry domains."
         )
 
     else:
         status = "REVIEW_REQUIRED"
         recommendation = (
-            "Review evidence consistency, source dependencies and "
-            "alternative explanations before reaching a conclusion."
+            "Review evidence consistency, source dependencies and alternative explanations."
         )
 
     return {

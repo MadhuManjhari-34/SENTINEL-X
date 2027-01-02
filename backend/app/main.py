@@ -148,6 +148,8 @@ def build_investigation(
     for evidence, event, telemetry in evidence_rows:
         evidence_items.append({
             "evidence_id": evidence.id,
+            "event_reference_id": evidence.event_id,
+            "telemetry_reference_id": evidence.telemetry_event_id,
             "evidence_type": evidence.evidence_type,
             "source": evidence.source,
             "description": evidence.description,
